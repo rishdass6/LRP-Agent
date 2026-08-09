@@ -1,12 +1,5 @@
-
-
-
 from dataclasses import dataclass
 from pathlib import Path
-
-import numpy as np
-from RAG import dense_model as model
-
 from dataunit import ExtractionUnit
 
 # ========== HELPER FUNCTIONS ==========
@@ -69,35 +62,7 @@ def _clean_hidden_unicode(text: str) -> str:
 
     return text
 
-def _find_semantic_boundaries(embeddings, window_size = 4, percentile = 10):
-    similarities = []
-
-    if len(embeddings) == 0:
-        raise ValueError("No Embeddings Found")
-
-    for i in range(window_size, len(embeddings) - window_size):
-        before_window = embeddings[i - window_size: i]
-        after_window = embeddings[i:i + window_size]
-
-        before_avg = np.mean(before_window, axis = 0)
-        after_avg = np.mean(after_window, axis = 0)
-
-        similarity = np.dot(before_avg, after_avg) / (np.linalg.norm(before_avg) * np.linalg.norm(after_avg))
-        similarities.append(similarity)
-
-    if not similarities:
-        return []
-
-    threshold = np.percentile(similarities, percentile)
-
-    boundary_indices = []
-    for idx, sim in enumerate(similarities):
-        if sim < threshold:
-            boundary_indices.append(idx + window_size)
-
-    return boundary_indices
-
-def _build_chunks(sentence_records, boundary_indices, max_tokens = 220):
+def _build_chunks(sentence_records, max_tokens = 220):
 
     # --- Helper Function^2 ---
     def _finalize_chunk(records):
@@ -118,17 +83,11 @@ def _build_chunks(sentence_records, boundary_indices, max_tokens = 220):
 
         return chunk_data
 
-    boundary_set = set(boundary_indices)
-
     chunks = []
     current_records = []
     current_word_count = 0
 
     for i, record in enumerate(sentence_records):
-        # if i in boundary_set and current_records:
-        #     chunks.append(_finalize_chunk(current_records))
-        #     current_records = []
-        #     current_word_count = 0
 
         current_records.append(record)
         current_word_count += len(record["sentence"].split())
@@ -189,13 +148,12 @@ def _extract_pdf(file_path: str, nltk) -> list[ExtractionUnit]:
             })
 
     sentence_records = _merge_short_sentences(sentence_records, min_words = 20)
-    sentence_texts = [_clean_hidden_unicode(r["sentence"]) for r in sentence_records]
+    sentence_records = [
+        {**r, "sentence": _clean_hidden_unicode(r["sentence"])}
+        for r in sentence_records
+    ]
 
-    #embeddings = model.encode(sentence_texts) 
-    embeddings = np.array(list(model.embed(sentence_texts)))
-
-    boundary_indices = _find_semantic_boundaries(embeddings)
-    chunks = _build_chunks(sentence_records, boundary_indices)
+    chunks = _build_chunks(sentence_records)
     units = _build_extraction_units(chunks, file_path, ".pdf")
 
     return units
@@ -229,13 +187,13 @@ def _extract_doc(file_path: str, nltk) -> list[ExtractionUnit]:
             if text:
                 clean_text = " ".join(text.split())
                 all_paragraph_texts.append(clean_text)
-            elif isinstance(block, Table):
-                for row in block.rows:
-                    for cell in row.cells:
-                        text = cell.text.strip()
-                        if text:
-                            clean_text = " ".join(text.split())
-                            all_paragraph_texts.append(clean_text)
+        elif isinstance(block, Table):
+            for row in block.rows:
+                for cell in row.cells:
+                    text = cell.text.strip()
+                    if text:
+                        clean_text = " ".join(text.split())
+                        all_paragraph_texts.append(clean_text)
 
 
     sentence_records = []
@@ -245,13 +203,12 @@ def _extract_doc(file_path: str, nltk) -> list[ExtractionUnit]:
             sentence_records.append({"sentence": sentence})
 
     sentence_records = _merge_short_sentences(sentence_records, min_words=8)
-    sentence_texts = [_clean_hidden_unicode(r["sentence"]) for r in sentence_records]
+    sentence_records = [
+        {**r, "sentence": _clean_hidden_unicode(r["sentence"])}
+        for r in sentence_records
+    ]
 
-    #embeddings = model.encode(sentence_texts)
-    embeddings = np.array(list(model.embed(sentence_texts)))
-
-    boundary_indices = _find_semantic_boundaries(embeddings)
-    chunks = _build_chunks(sentence_records, boundary_indices)
+    chunks = _build_chunks(sentence_records)
     units = _build_extraction_units(chunks, file_path, ".docx")
 
     return units
@@ -276,12 +233,12 @@ def _extract_txt(file_path: str, nltk) -> list[ExtractionUnit]:
             })
 
     sentence_records = _merge_short_sentences(sentence_records, min_words=8)
-    sentence_texts = [_clean_hidden_unicode(r["sentence"]) for r in sentence_records]
+    sentence_records = [
+        {**r, "sentence": _clean_hidden_unicode(r["sentence"])}
+        for r in sentence_records
+    ]
 
-    embeddings = np.array(list(model.embed(sentence_texts)))
-
-    boundary_indices = _find_semantic_boundaries(embeddings)
-    chunks = _build_chunks(sentence_records, boundary_indices)
+    chunks = _build_chunks(sentence_records)
     units = _build_extraction_units(chunks, file_path, ".txt")
 
     return units
@@ -325,39 +282,17 @@ def _extract_pptx(file_path: str, nltk) -> list[ExtractionUnit]:
             })
 
     sentence_records = _merge_short_sentences(sentence_records, min_words=8)
-    sentence_texts = [_clean_hidden_unicode(r["sentence"]) for r in sentence_records]
+    sentence_records = [
+        {**r, "sentence": _clean_hidden_unicode(r["sentence"])}
+        for r in sentence_records
+    ]
 
-    if not sentence_texts:
+    if not sentence_records:
         return []
 
-    embeddings = np.array(list(model.embed(sentence_texts)))
-
-    boundary_indices = _find_semantic_boundaries(embeddings)
-    chunks = _build_chunks(sentence_records, boundary_indices)
+    chunks = _build_chunks(sentence_records)
     units = _build_extraction_units(chunks, file_path, ".pptx")
 
     return units
     
-
-
-# def main(file_path: str):
-#     result = extract_document(file_path)
-#     # for unit in result:
-#     #     print(f"{unit}\n")
-
-# if __name__ == "__main__":
-#     file_pdf_1 = "documents/Chapter 1_ Prompt Chaining.pdf"
-#     file_pdf_2 = "documents/Rough Draft.pdf"
-
-#     file_docx_1 = "documents/Chapter 1_ Prompt Chaining.docx"
-#     file_docx_2 = "documents/Rough Draft.docx"
-
-#     file_txt_1 = "documents/Chapter 1_ Prompt Chaining.txt"
-#     file_txt_2 = "documents/Rough Draft.txt"
-
-#     file_pptx_1 = "documents/The Journal and Diary Keeping.pptx"
-
-#     main(file_pptx_1)
-
-
 

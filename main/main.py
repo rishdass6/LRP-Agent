@@ -4,9 +4,11 @@ import os
 import re
 import sys
 from pathlib import Path
+import time
 
 from dotenv import load_dotenv
 from extraction import extract_document
+
 from prompt_toolkit.application import Application
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.key_binding import KeyBindings
@@ -22,31 +24,36 @@ from prompt_toolkit.layout import Dimension as D
 from prompt_toolkit.layout.controls import FormattedTextControl
 from prompt_toolkit.styles import Style
 from prompt_toolkit.widgets import TextArea
+
 from RAG import rag_make
+
 from rich.console import Console
 from rich.markdown import Markdown
 from rich.panel import Panel
+
 from tools import get_chunks, query_search, search_and_read
 
 console = Console()
 
-MAX_TOOL_CALLS = 3
+# ====== GLOBAL VARS ======
+
 show_process = False
-
 allowed_extensions = {".pdf", ".docx", ".pptx", ".txt"}
-
 MODES = ["Learn", "Review", "Practice"]
 DOCUMENTS_DIR = Path("documents")
-
-input_style = Style.from_dict({
-    "prompt": "bold purple",
-})
-
-
+MAX_TOOL_CALLS = 3
 
 # ====== HELPERS ======
 
 def load_gemini():
+    """
+    Initialize the Gemini client using environment variables.
+    
+    Returns:
+        Tuple with gemini client, and types
+    Note:
+        GEMINI_API_KEY must be configured in the environment
+    """
     from google import genai
     from google.genai import types
     from google.genai.errors import APIError
@@ -69,6 +76,15 @@ def load_gemini():
         raise
 
 def get_input_boxed(placeholder: str = "Type your message... ('exit' + Enter to exit)") -> str:
+    """
+    Creates the input box using prompt_toolkit, while showing a placeholder value,
+    and adds keybinds to the input area for better movement while typing.
+
+    Parameters:
+        placeholder: (str) - the placeholder to be put when input box is empty
+    Returns:
+        app.run() - runs the application and returns the format 
+    """
     text_area = TextArea(multiline=True, wrap_lines=True, height=lambda: D.exact(min(10, text_area.document.line_count)),)
     is_empty = Condition(lambda: text_area.text == "")
 
@@ -126,6 +142,26 @@ def get_input_boxed(placeholder: str = "Type your message... ('exit' + Enter to 
     return app.run().strip()
 
 def double_confirm_select(title, choices: list[str], default: str, field_name: str) -> str | None:
+    """
+    Prompt the user with an interactive terminal list requiring double press to confirm.
+
+    Displays a interactive selection menu using `prompt_toolkit`. The user navigates
+    choices using the Up and Down arrow keys. Pressing Enter once arms the current selection
+    (highlighting it), and pressing Enter a second time confirms it. Moving the selection
+    disarms the prompt. Pressing Ctrl+C cancels the selection.
+
+    Args:
+        title (str): Header text displayed directly above the choice list.
+        choices (list[str]): List of option strings available for selection.
+        default (str): The initial choice to highlight. If not present in `choices`,
+            defaults to the first item.
+        field_name (str): Label printed to the console alongside the selected result
+            upon successful confirmation.
+
+    Returns:
+        str | None: The selected option string if confirmed, or `None` if canceled
+            via Ctrl+C.
+    """
     index = choices.index(default) if default in choices else 0
     armed = False
 
@@ -185,15 +221,25 @@ def double_confirm_select(title, choices: list[str], default: str, field_name: s
 
 
 def show_welcome():
+    """
+    Display a formatted welcome banner for the LRP Agent CLI. 
+
+    Renders a styled, centered title banner spanning the full width of the active
+    terminal using Rich panels and markup.
+    """
     from rich.text import Text
+
+    # Print top spacing margin
     console.print()
-    
+
+    # Construct centered title with Rich markup formatting
     text = Text.from_markup(
         "[bold]LRP Agent[/bold]\n"
         "[dim]Learn - Review - Practice[/dim]",
         justify="center"
     )
 
+    # Render boxed panel matching full console width
     console.print(
         Panel(
             text,
@@ -202,57 +248,84 @@ def show_welcome():
             padding=(1, 4)
         )
     )
-    
+
+    # Print bottom spacing margin
     console.print()
 
 def find_documents() -> list[Path]:
+    """
+    Checks if folder 'documents/' exists.
+    If it does, recursively find every file in 'documents/'
+    """
     if not DOCUMENTS_DIR.exists():
         return []
     return sorted(p for p in DOCUMENTS_DIR.rglob("*") if p.is_file())
 
 def run_picker() -> tuple[str, str]:
+    """
+    Runs the initial startup area for the user to interact with.
+
+    Shows the welcome banner, then lets users double confirm select
+    their file and mode.
+
+    Returns:
+        Tuple: (file_choice, mode_choice)
+    """
+
+    # Initial welcome message banner
     show_welcome()
-    
+
+    # Find files, print error message if none found
     docs = find_documents()
     if not docs:
         console.print("[red]No files found under documents/[/red]")
         raise SystemExit(1)
 
+    # Display all file choices, let users pick one
     choices = [str(p) for p in docs]
     file_choice = double_confirm_select("Select a file:", choices, default=choices[0], field_name="File")
-    # file_choice = questionary.select(
-    #     "Select a file:",
-    #     choices=choices,
-    #     default=choices[0],
-    # ).ask()
 
     if file_choice is None:
         raise SystemExit(0)
-    # console.print(f"[bold]File:[/bold] {file_choice}")
 
+    # Display all mode choices, let users pick one
     mode_choice = double_confirm_select("Select a mode:", MODES, default=MODES[0], field_name="Mode")
-    # mode_choice = questionary.select(
-    #     "Select a mode:",
-    #     choices=MODES,
-    #     default="Learn",
-    # ).ask()
 
     if mode_choice is None:
         raise SystemExit(0)
-    # console.print(f"[bold]Mode:[/bold] {mode_choice}")
 
+    # return the file and mode choice
     return file_choice, mode_choice
 
 def get_first_message() -> str:
+    """
+    Padding + Prints input box for the user to type in
+
+    Returns:
+        str: user input
+    """
     console.print()
-    #console.print("[dim italic]Type your message, or /process to toggle reasoning view[/dim italic]")
     return get_input_boxed()
 
 def show_ai_response(text: str, process_steps: list[str] | None = None):
+    """
+    Prints AI message in formatted Markdown purple panel,
+    and prints the steps in the Reason + Act + Observe loop if show_process is True
+    in formatted gray panel.
+
+    Args:
+        text (str): The text returned in the Final Answer: of the LLM
+        process_steps (list[str]): The list of steps to reach Final Answer. 
+    """
+
+    # Padding margin at the top
     console.print()
+
+    # Check if process_steps list has anything in it
     if process_steps:
         step_count = len(process_steps)
         console.print(f"[dim]> Process ({step_count} step{'s' if step_count != 1 else ''}) - '/process' + Enter to disable/enable[/dim]")
+        # Print steps in gray formatted panel
         if show_process:
             console.print(Panel(
                 "\n\n".join(process_steps),
@@ -262,9 +335,12 @@ def show_ai_response(text: str, process_steps: list[str] | None = None):
                 style="dim"
             ))
 
+    # Print AI message in clean formatted Markdown panel after steps
     console.print(Panel(Markdown(text), title="[bold purple]AI[/bold purple]", title_align="left", border_style="purple"))
 
 
+# Dict for easily getting tools from LLM Act: step
+# tools made in main/tools.py
 AVAILIABLE_TOOLS = {
     "get_chunks": get_chunks,
     "query_search": query_search,
@@ -272,8 +348,22 @@ AVAILIABLE_TOOLS = {
 }
 
 def parse_execute_tool(llm_text):
+    """
+    Find the tool call in the Reason: + Act: LLM response, parses to find
+    tool name and tool parameters, finally running the tool with the given
+    parameters
+
+    Args:
+        llm_text (str): The LLM Reason + Act response 
+
+    Returns:
+        result (str): Result of the tool call with the given parameters
+        or error
+    """
+    # Find json use after the common ``` ticks
     match = re.search(r'```(?:json)?\s*(.*?)\s*```', llm_text, re.DOTALL)
 
+    # if found, group 1 is the call. If not, manual parse
     if match:
         json_str = match.group(1)
     else:
@@ -284,18 +374,21 @@ def parse_execute_tool(llm_text):
             json_str = llm_text[start:end + 1]
         else:
             return "No JSON found in the output"
-
+        
+    # Turn string into json for easier access, or return error
     try:
         parsed_json = json.loads(json_str)
     except json.JSONDecodeError as e:
         return f"Error: Could not parse JSON - {e!s}"
 
+    # Grab tool name and tool parameters from parsed json 
     tool_name = parsed_json.get("action")
     tool_params = parsed_json.get("parameters", {})
 
     if tool_name not in AVAILIABLE_TOOLS:
         return f"Error: Tool '{tool_name}' does not exist."
 
+    # Run tool with the given tool name and tool parameters or return error
     func = AVAILIABLE_TOOLS[tool_name]
     try:
         result = func(**tool_params)
@@ -303,7 +396,25 @@ def parse_execute_tool(llm_text):
     except Exception as e:
         return f"Error executing {tool_name}: {e!s}"
 
+
 def gemini_call(messages, system: str = None, temperature: float = 1.0):
+    """
+    Simple call to Gemini API using gemini client.
+    Uses gemini-3.5-flash-lite through the free tier.
+    Stops the call on the stop word 'STOP'
+
+    Args:
+        messages (str): Message for the LLM to respond to/work with
+        system (str = None): System prompt for the LLM, if any
+        temperature (float = 1.0): Temperature setting to control LLM variance/creativity
+
+    Returns:
+        response.text (str): The response in string text of the LLM
+
+    Note:
+        time.sleep(1) is used here to avoid rate limiting
+        gemini-3.5-flash lite still has daily limits on free tier
+    """
     response = gemini_client.models.generate_content(
         model="gemini-3.5-flash-lite",
         contents=messages,
@@ -314,32 +425,41 @@ def gemini_call(messages, system: str = None, temperature: float = 1.0):
             stop_sequences=["STOP"]
         )
     )
+    time.sleep(1)
     return response.text
 
 
 # ====== Parse and Check ======
 
+# Check if manual file and mode have been provided
 parser = argparse.ArgumentParser(description="CLI Parsers")
 parser.add_argument("-mode", "--mode", required=False, choices=MODES,
                      help="The mode of the running agent")
 parser.add_argument("-file", "--file", required=False, help="The file to be ingested")
+
+# Parse the response and store file and mode choices if manually given
 args = parser.parse_args()
 
 mode = None
 file_path = None
+# Check if file and mode choices were given
 if args.mode and args.file:
+    # set mode and file_path if so, and check if file given is a file
     mode, file_path = args.mode, args.file
     if not Path(args.file).is_file():
         print(f"Error: File not found: {args.file}", file=sys.stderr)
         sys.exit(1)
 
+    # Check if file extension is allowed
     file_extention = Path(args.file).suffix.lower()
     if file_extention not in allowed_extensions:
         print(f"Error: Unsupported file type: {file_extention} | Allowed: .pdf, .docx, .pptx, .txt", file=sys.stderr)
         sys.exit(1)
 
+    # Print confirm message if all checks pass
     console.print(f"[dim]Using -file {file_path} -mode {mode}[/dim]")
 else:
+    # mode and file path not manaully given, run interactive message
     file_path, mode = run_picker()
 
 print("Parsing Done")
@@ -352,6 +472,7 @@ print("Gemini Loading Done")
 
 # ====== SYSTEM PROMPTS ======
 
+# Base system prompt adopted by other system prompts
 BASE_SYSTEM_PROMPT = """
 ## Accuracy
 
@@ -372,8 +493,31 @@ If a tool call turns up evidence that directly contradicts something in the sour
 
 You have three tools:
 - `get_chunks(chunk_ids: list[int])` — direct lookup of specific chunks by ID when you already know which chunks are relevant (e.g. from topic groupings in full_messages).
+    Example Call:
+    {
+        "action": "get_chunks",
+        "parameters": {
+            "chunk_ids": [3, 4, 5]
+        }
+    }
 - `query_search(query_text: str, top_k: int = 5)` — semantic search over the document collection when you need to find relevant chunks but don't know their IDs.
+    Example Call:
+    {
+        "action": "query_search",
+        "parameters": {
+            "query_text": "Example text to query search",
+            "top_k": 5
+        }
+    }
 - `search_and_read(query: str, max_results: int = 3)` — live web search, for anything outside the document or to check if document content is outdated/incorrect.
+    Example Call:
+    {
+        "action": "search_and_read",
+        "parameters": {
+            "query": "example text query to search",
+            "max_results": 4
+        }
+    }
 
 TOOL USE IMPORTANT NOTE: Read the entire tool response carefully before answering the user query or using the information. No information should be missing.
 
@@ -416,6 +560,7 @@ Everything after that heading is what the student sees, so it must be:
 IMPORTANT: Nothing can come after the Final Answer. Do not put any Act: or Reason: after the Final Answer.
 """
 
+# Set other system prompts with unique behaviors and uses
 LEARN_SYSTEM_PROMPT = f"""
 You are in Learn Mode, a patient and knowledgeable tutor. Your job is to teach concepts clearly, using simple language, and to genuinely check that the student understands — not just to dump information.
 
@@ -525,6 +670,7 @@ Additionally for Practice Mode, your final answer must be:
 - During grading: one line per correct answer, a short explanation per incorrect answer, in the order the student answered
 """
 
+# Easily map mode to system prompt
 system_prompt_map = {
     "Learn": LEARN_SYSTEM_PROMPT,
     "Review": REVIEW_SYSTEM_PROMPT,
@@ -533,30 +679,8 @@ system_prompt_map = {
 
 print("System Prompts Done")
 
-# ====== MAIN LOOP ======
-
-full_messages = []
-
-file_path = str(file_path)
-chunks = extract_document(file_path)
-print("Making RAG")
-rag_make(chunks, file_path)
-print("Done with RAG")
-
-LLM_chunks = [
-    {
-        "chunk_id": chunk.metadata.get("chunk_id"),
-        "first_sentence": chunk.metadata.get("first_sentence"),
-        "last_sentence": chunk.metadata.get("last_sentence")
-    }
-    for chunk in chunks
-]
-
-# print(LLM_chunks)
-
-chunks_json = json.dumps(LLM_chunks, indent=2)
-
-prompt_text = f"""
+# User prompt for creating the topic map from first and last sentence of each chunk
+TOPIC_MAPPING_PROMPT = """
 Take these chunks and group them into topics.
 
 IMPORTANT:
@@ -602,33 +726,62 @@ Chunks data:
 {chunks_json}
 """
 
-temp_message = gemini_call(prompt_text, temperature=0.3)
-print(temp_message)
+# ====== MAIN LOOP ======
 
-LLM_message = {
+# Create full messages for LLM chat
+full_messages = []
+file_path = str(file_path)
+
+# Make chunks and RAG
+console.print("[dim]Ingesting document and building RAG index...[/dim]")
+chunks = extract_document(file_path)
+rag_make(chunks, file_path)
+
+# Get the chunks to send to the LLM 
+LLM_chunks = [
+    {
+        "chunk_id": chunk.metadata.get("chunk_id"),
+        "first_sentence": chunk.metadata.get("first_sentence"),
+        "last_sentence": chunk.metadata.get("last_sentence")
+    }
+    for chunk in chunks
+]
+chunks_json = json.dumps(LLM_chunks, indent = 2)
+
+# Send topic message + chunks to LLM for topic mapping
+console.print("[dim]Building topic map...[/dim]")
+topic_map = gemini_call(
+    TOPIC_MAPPING_PROMPT.format(chunks_json=chunks_json),
+    temperature=0.2
+)
+
+# Create new model message in full_messages so LLM knows where to get topic map
+full_messages.append({
     "role": "model",
-    "parts": [{"text": "Done, added topic map to system prompt as well."}]
-}
-full_messages.append(LLM_message)
+    "parts": [{"text": "Done, I need to refer to the topic map in system prompt when needed."}],
+})
 
-print(f"Running | Mode: {args.mode} | File: {args.file}\n")
-
-tutor_mode = str(mode)
-tutor_sys_temp = system_prompt_map[tutor_mode]
+# Make final system prompt, attaching mode system prompt with topic map
 tutor_sys_prompt = f"""
-{tutor_sys_temp}
+{system_prompt_map[str(mode)]}
 
 Here is your topic map:
-{temp_message}
+{topic_map}
 """
+
+console.print(f"[dim]Running | Mode: {mode} | File: {file_path}[/dim]\n")
 
 print("Before Main Loop DONE")
 
+# Run main loop
 while True:
+    # Get user message, exit if 'exit'
     message = get_first_message()
     if message == "exit":
         break
 
+    # User changing a setting with /process, change show_process and output correct message
+    # DOES NOT GET SENT TO LLM
     if message.strip().lower() == "/process":
         show_process = not show_process
         color = "green" if show_process else "red"
@@ -636,16 +789,22 @@ while True:
         console.print(f"[white][bold]Show Process: [{color}]{status}[/bold]")
         continue
 
+    # If normal message (not /process), add to full_messages
     full_messages.append({"role": "user", "parts": [{"text": message}]})
 
+    # Initalize tool_count, final answer and process_steps
     tool_call_count = 0
     final_answer = None
     process_steps = []
 
+    # exit if number of tool call counts is HIGHER than MAX_TOOL_CALLS
     while tool_call_count < MAX_TOOL_CALLS:
+        # Get LLM response - either Reason: + Act: or Final Answer:
         llm_output = gemini_call(full_messages, system= tutor_sys_prompt, temperature=0.6)
         full_messages.append({"role": "model", "parts": [{"text": llm_output}]})
 
+        # if Final Answer:, store pre final answer (if exists) in process step, 
+        # store final_answer and break
         if "Final Answer:" in llm_output:
             pre_final = llm_output.split("Final Answer:", 1)[0].strip()
             if pre_final:
@@ -653,6 +812,7 @@ while True:
             final_answer = llm_output.split("Final Answer:", 1)[1].strip()
             break
 
+        # If Act: in output, store in process_steps, get tool result and create observation, and increase tool_call_count
         if "Act:" in llm_output:
             process_steps.append(llm_output.strip())
             tool_result = parse_execute_tool(llm_output)
@@ -662,6 +822,7 @@ while True:
             process_steps.append(observe_msg)
             full_messages.append({"role": "user", "parts": [{"text": observe_msg}]})
         else:
+            # Did not do the loop right, trys again
             process_steps.append(llm_output.strip())
             full_messages.append({
                 "role": "user",
@@ -670,12 +831,14 @@ while True:
 
             tool_call_count += 1
 
+    # Final answer is still None after running out of tool calls
     if final_answer is None:
         full_messages.append({
             "role": "user",
             "parts": [{"text": "You've reached the tool call limit. Give your best educated guess now, clearly labeled as your Final Answer."}]
         })
 
+        # One last call to get final answer
         llm_output = gemini_call(full_messages, system=tutor_sys_prompt, temperature = 0.6)
         full_messages.append({"role": "model", "parts": [{"text": llm_output}]})
         if "Final Answer:" in llm_output:
@@ -686,5 +849,5 @@ while True:
         else:
             final_answer = llm_output.strip()
 
-    #print(f"DEBUG process_steps: {process_steps}")  # TEMP
+    # Show final answer in clean formatted panels
     show_ai_response(f"{final_answer}", process_steps)

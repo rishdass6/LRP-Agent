@@ -107,8 +107,8 @@ def _build_chunks(sentence_records, boundary_indices, max_tokens = 220):
 
         chunk_data = {
             "text": text,
-            "first_sentence": text[:130],
-            "last_sentence": text[-130:],
+            "first_sentence": text[:110],
+            "last_sentence": text[-110:],
         }
 
         if pages:
@@ -125,10 +125,10 @@ def _build_chunks(sentence_records, boundary_indices, max_tokens = 220):
     current_word_count = 0
 
     for i, record in enumerate(sentence_records):
-        if i in boundary_set and current_records:
-            chunks.append(_finalize_chunk(current_records))
-            current_records = []
-            current_word_count = 0
+        # if i in boundary_set and current_records:
+        #     chunks.append(_finalize_chunk(current_records))
+        #     current_records = []
+        #     current_word_count = 0
 
         current_records.append(record)
         current_word_count += len(record["sentence"].split())
@@ -165,7 +165,6 @@ def _build_extraction_units(chunks, source_file, extension: str):
 
     return units
 
-# ======================================
 
 # =========== MAIN FUNCTIONS ===========
 

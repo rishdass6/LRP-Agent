@@ -1,0 +1,16 @@
+beautifulsoup4==4.15.0
+ddgs==9.14.4
+fastembed==0.8.0
+PyMuPDF==1.28.2
+nltk==3.10.0
+numpy==2.5.1
+prompt_toolkit==3.0.51
+protobuf==7.35.1
+python-dotenv==1.2.2
+python_docx==1.2.0
+python_pptx==1.0.2
+qdrant_client==1.19.0
+questionary==2.1.1
+Requests==2.34.2
+rich==15.0.0
+google-genai==2.17.0

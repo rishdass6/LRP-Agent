@@ -1,5 +1,4 @@
 .rrl/
-.env
 documents/*
 __pycache__/
 qdrant_storage/*

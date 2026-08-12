@@ -1,8 +1,10 @@
 .rrl/
 documents/*
+!documents/.gitkeep
 __pycache__/
 qdrant_storage/*
 chunk_data/*
+!chunk_data/.gitkeep
 notes.txt
 test.py
 .ruff_cache/

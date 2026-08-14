@@ -3,12 +3,11 @@ import json
 import os
 import re
 import sys
-from pathlib import Path
 import time
+from pathlib import Path
 
 from dotenv import load_dotenv
 from extraction import extract_document
-
 from prompt_toolkit.application import Application
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.key_binding import KeyBindings
@@ -24,13 +23,10 @@ from prompt_toolkit.layout import Dimension as D
 from prompt_toolkit.layout.controls import FormattedTextControl
 from prompt_toolkit.styles import Style
 from prompt_toolkit.widgets import TextArea
-
 from RAG import rag_make
-
 from rich.console import Console
 from rich.markdown import Markdown
 from rich.panel import Panel
-
 from tools import get_chunks, query_search, search_and_read
 
 console = Console()
@@ -45,10 +41,11 @@ MAX_TOOL_CALLS = 3
 
 # ====== HELPERS ======
 
+
 def load_gemini():
     """
     Initialize the Gemini client using environment variables.
-    
+
     Returns:
         Tuple with gemini client, and types
     Note:
@@ -75,7 +72,10 @@ def load_gemini():
         print(f"An unexpected error occured: {e}", file=sys.stderr)
         raise
 
-def get_input_boxed(placeholder: str = "Type your message... ('exit' + Enter to exit)") -> str:
+
+def get_input_boxed(
+    placeholder: str = "Type your message... ('exit' + Enter to exit)",
+) -> str:
     """
     Creates the input box using prompt_toolkit, while showing a placeholder value,
     and adds keybinds to the input area for better movement while typing.
@@ -83,14 +83,20 @@ def get_input_boxed(placeholder: str = "Type your message... ('exit' + Enter to 
     Parameters:
         placeholder: (str) - the placeholder to be put when input box is empty
     Returns:
-        app.run() - runs the application and returns the format 
+        app.run() - runs the application and returns the format
     """
-    text_area = TextArea(multiline=True, wrap_lines=True, height=lambda: D.exact(min(10, text_area.document.line_count)),)
+    text_area = TextArea(
+        multiline=True,
+        wrap_lines=True,
+        height=lambda: D.exact(min(10, text_area.document.line_count)),
+    )
     is_empty = Condition(lambda: text_area.text == "")
 
     placeholder_window = ConditionalContainer(
-        content=Window(FormattedTextControl(lambda: [("class:placeholder", placeholder)]), height=1),
-        filter=is_empty
+        content=Window(
+            FormattedTextControl(lambda: [("class:placeholder", placeholder)]), height=1
+        ),
+        filter=is_empty,
     )
 
     kb = KeyBindings()
@@ -116,32 +122,36 @@ def get_input_boxed(placeholder: str = "Type your message... ('exit' + Enter to 
         row, _ = buf.document.translate_index_to_position(buf.cursor_position)
         if row < buf.document.line_count - 1:
             buf.cursor_down(count=1)
-    
+
     @kb.add("c-c")
     def _(event):
         event.app.exit(result="exit")
 
     body = FloatContainer(
-        content=HSplit([
-            Window(height=1, char="-", style="class:rule", dont_extend_height=True),
-            text_area,
-            Window(height=1, char="-", style="class:rule", dont_extend_height=True)
-        ]),
-        floats=[
-            Float(content=placeholder_window, top=1, left=0)
-        ]
+        content=HSplit(
+            [
+                Window(height=1, char="-", style="class:rule", dont_extend_height=True),
+                text_area,
+                Window(height=1, char="-", style="class:rule", dont_extend_height=True),
+            ]
+        ),
+        floats=[Float(content=placeholder_window, top=1, left=0)],
     )
 
     layout = Layout(body)
 
-    app = Application(layout=layout, key_bindings=kb, style=Style.from_dict({
-        "rule": "#2e2e2e",
-        "placeholder": "#5c5c5c italic"
-    }))
+    app = Application(
+        layout=layout,
+        key_bindings=kb,
+        style=Style.from_dict({"rule": "#2e2e2e", "placeholder": "#5c5c5c italic"}),
+    )
 
     return app.run().strip()
 
-def double_confirm_select(title, choices: list[str], default: str, field_name: str) -> str | None:
+
+def double_confirm_select(
+    title, choices: list[str], default: str, field_name: str
+) -> str | None:
     """
     Prompt the user with an interactive terminal list requiring double press to confirm.
 
@@ -207,11 +217,9 @@ def double_confirm_select(title, choices: list[str], default: str, field_name: s
     app = Application(
         layout=Layout(Window(control)),
         key_bindings=kb,
-        style=Style.from_dict({
-            "armed": "bg:ansigreen fg:black bold"
-        }),
+        style=Style.from_dict({"armed": "bg:ansigreen fg:black bold"}),
         full_screen=False,
-        erase_when_done=True
+        erase_when_done=True,
     )
 
     result = app.run()
@@ -222,7 +230,7 @@ def double_confirm_select(title, choices: list[str], default: str, field_name: s
 
 def show_welcome():
     """
-    Display a formatted welcome banner for the LRP Agent CLI. 
+    Display a formatted welcome banner for the LRP Agent CLI.
 
     Renders a styled, centered title banner spanning the full width of the active
     terminal using Rich panels and markup.
@@ -234,23 +242,17 @@ def show_welcome():
 
     # Construct centered title with Rich markup formatting
     text = Text.from_markup(
-        "[bold]LRP Agent[/bold]\n"
-        "[dim]Learn - Review - Practice[/dim]",
-        justify="center"
+        "[bold]LRP Agent[/bold]\n[dim]Learn - Review - Practice[/dim]", justify="center"
     )
 
     # Render boxed panel matching full console width
     console.print(
-        Panel(
-            text,
-            width=console.width,
-            border_style="purple",
-            padding=(1, 4)
-        )
+        Panel(text, width=console.width, border_style="purple", padding=(1, 4))
     )
 
     # Print bottom spacing margin
     console.print()
+
 
 def find_documents() -> list[Path]:
     """
@@ -260,6 +262,7 @@ def find_documents() -> list[Path]:
     if not DOCUMENTS_DIR.exists():
         return []
     return sorted(p for p in DOCUMENTS_DIR.rglob("*") if p.is_file())
+
 
 def run_picker() -> tuple[str, str]:
     """
@@ -283,19 +286,24 @@ def run_picker() -> tuple[str, str]:
 
     # Display all file choices, let users pick one
     choices = [str(p) for p in docs]
-    file_choice = double_confirm_select("Select a file:", choices, default=choices[0], field_name="File")
+    file_choice = double_confirm_select(
+        "Select a file:", choices, default=choices[0], field_name="File"
+    )
 
     if file_choice is None:
         raise SystemExit(0)
 
     # Display all mode choices, let users pick one
-    mode_choice = double_confirm_select("Select a mode:", MODES, default=MODES[0], field_name="Mode")
+    mode_choice = double_confirm_select(
+        "Select a mode:", MODES, default=MODES[0], field_name="Mode"
+    )
 
     if mode_choice is None:
         raise SystemExit(0)
 
     # return the file and mode choice
     return file_choice, mode_choice
+
 
 def get_first_message() -> str:
     """
@@ -307,6 +315,7 @@ def get_first_message() -> str:
     console.print()
     return get_input_boxed()
 
+
 def show_ai_response(text: str, process_steps: list[str] | None = None):
     """
     Prints AI message in formatted Markdown purple panel,
@@ -315,7 +324,7 @@ def show_ai_response(text: str, process_steps: list[str] | None = None):
 
     Args:
         text (str): The text returned in the Final Answer: of the LLM
-        process_steps (list[str]): The list of steps to reach Final Answer. 
+        process_steps (list[str]): The list of steps to reach Final Answer.
     """
 
     # Padding margin at the top
@@ -324,19 +333,30 @@ def show_ai_response(text: str, process_steps: list[str] | None = None):
     # Check if process_steps list has anything in it
     if process_steps:
         step_count = len(process_steps)
-        console.print(f"[dim]> Process ({step_count} step{'s' if step_count != 1 else ''}) - '/process' + Enter to disable/enable[/dim]")
+        console.print(
+            f"[dim]> Process ({step_count} step{'s' if step_count != 1 else ''}) - '/process' + Enter to disable/enable[/dim]"
+        )
         # Print steps in gray formatted panel
         if show_process:
-            console.print(Panel(
-                "\n\n".join(process_steps),
-                title="[dim]Process[/dim]",
-                title_align="left",
-                border_style="grey50",
-                style="dim"
-            ))
+            console.print(
+                Panel(
+                    "\n\n".join(process_steps),
+                    title="[dim]Process[/dim]",
+                    title_align="left",
+                    border_style="grey50",
+                    style="dim",
+                )
+            )
 
     # Print AI message in clean formatted Markdown panel after steps
-    console.print(Panel(Markdown(text), title="[bold purple]AI[/bold purple]", title_align="left", border_style="purple"))
+    console.print(
+        Panel(
+            Markdown(text),
+            title="[bold purple]AI[/bold purple]",
+            title_align="left",
+            border_style="purple",
+        )
+    )
 
 
 # Dict for easily getting tools from LLM Act: step
@@ -344,8 +364,9 @@ def show_ai_response(text: str, process_steps: list[str] | None = None):
 AVAILIABLE_TOOLS = {
     "get_chunks": get_chunks,
     "query_search": query_search,
-    "search_and_read": search_and_read
+    "search_and_read": search_and_read,
 }
+
 
 def parse_execute_tool(llm_text):
     """
@@ -354,34 +375,34 @@ def parse_execute_tool(llm_text):
     parameters
 
     Args:
-        llm_text (str): The LLM Reason + Act response 
+        llm_text (str): The LLM Reason + Act response
 
     Returns:
         result (str): Result of the tool call with the given parameters
         or error
     """
     # Find json use after the common ``` ticks
-    match = re.search(r'```(?:json)?\s*(.*?)\s*```', llm_text, re.DOTALL)
+    match = re.search(r"```(?:json)?\s*(.*?)\s*```", llm_text, re.DOTALL)
 
     # if found, group 1 is the call. If not, manual parse
     if match:
         json_str = match.group(1)
     else:
-        start = llm_text.find('{')
-        end = llm_text.rfind('}')
+        start = llm_text.find("{")
+        end = llm_text.rfind("}")
 
         if start != -1 and end != -1:
-            json_str = llm_text[start:end + 1]
+            json_str = llm_text[start : end + 1]
         else:
             return "No JSON found in the output"
-        
+
     # Turn string into json for easier access, or return error
     try:
         parsed_json = json.loads(json_str)
     except json.JSONDecodeError as e:
         return f"Error: Could not parse JSON - {e!s}"
 
-    # Grab tool name and tool parameters from parsed json 
+    # Grab tool name and tool parameters from parsed json
     tool_name = parsed_json.get("action")
     tool_params = parsed_json.get("parameters", {})
 
@@ -393,11 +414,11 @@ def parse_execute_tool(llm_text):
     try:
         result = func(**tool_params)
         return str(result)
-    except Exception as e:
+    except Exception as e:  # noqa
         return f"Error executing {tool_name}: {e!s}"
 
 
-def gemini_call(messages, system: str = None, temperature: float = 1.0):
+def gemini_call(messages, system: str | None = None, temperature: float = 1.0):
     """
     Simple call to Gemini API using gemini client.
     Uses gemini-3.5-flash-lite through the free tier.
@@ -422,8 +443,8 @@ def gemini_call(messages, system: str = None, temperature: float = 1.0):
             system_instruction=system,
             temperature=temperature,
             max_output_tokens=4096,
-            stop_sequences=["STOP"]
-        )
+            stop_sequences=["STOP"],
+        ),
     )
     time.sleep(1)
     return response.text
@@ -433,8 +454,13 @@ def gemini_call(messages, system: str = None, temperature: float = 1.0):
 
 # Check if manual file and mode have been provided
 parser = argparse.ArgumentParser(description="CLI Parsers")
-parser.add_argument("-mode", "--mode", required=False, choices=MODES,
-                     help="The mode of the running agent")
+parser.add_argument(
+    "-mode",
+    "--mode",
+    required=False,
+    choices=MODES,
+    help="The mode of the running agent",
+)
 parser.add_argument("-file", "--file", required=False, help="The file to be ingested")
 
 # Parse the response and store file and mode choices if manually given
@@ -453,7 +479,10 @@ if args.mode and args.file:
     # Check if file extension is allowed
     file_extention = Path(args.file).suffix.lower()
     if file_extention not in allowed_extensions:
-        print(f"Error: Unsupported file type: {file_extention} | Allowed: .pdf, .docx, .pptx, .txt", file=sys.stderr)
+        print(
+            f"Error: Unsupported file type: {file_extention} | Allowed: .pdf, .docx, .pptx, .txt",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     # Print confirm message if all checks pass
@@ -465,7 +494,7 @@ else:
 print("Parsing Done")
 
 
-# ====== LOAD GEMINI ====== 
+# ====== LOAD GEMINI ======
 gemini_client, types = load_gemini()
 
 print("Gemini Loading Done")
@@ -674,7 +703,7 @@ Additionally for Practice Mode, your final answer must be:
 system_prompt_map = {
     "Learn": LEARN_SYSTEM_PROMPT,
     "Review": REVIEW_SYSTEM_PROMPT,
-    "Practice": PRACTICE_SYSTEM_PROMPT
+    "Practice": PRACTICE_SYSTEM_PROMPT,
 }
 
 print("System Prompts Done")
@@ -737,29 +766,34 @@ console.print("[dim]Ingesting document and building RAG index...[/dim]")
 chunks = extract_document(file_path)
 rag_make(chunks, file_path)
 
-# Get the chunks to send to the LLM 
+# Get the chunks to send to the LLM
 LLM_chunks = [
     {
         "chunk_id": chunk.metadata.get("chunk_id"),
         "first_sentence": chunk.metadata.get("first_sentence"),
-        "last_sentence": chunk.metadata.get("last_sentence")
+        "last_sentence": chunk.metadata.get("last_sentence"),
     }
     for chunk in chunks
 ]
-chunks_json = json.dumps(LLM_chunks, indent = 2)
+chunks_json = json.dumps(LLM_chunks, indent=2)
 
 # Send topic message + chunks to LLM for topic mapping
 console.print("[dim]Building topic map...[/dim]")
 topic_map = gemini_call(
-    TOPIC_MAPPING_PROMPT.format(chunks_json=chunks_json),
-    temperature=0.2
+    TOPIC_MAPPING_PROMPT.format(chunks_json=chunks_json), temperature=0.2
 )
 
 # Create new model message in full_messages so LLM knows where to get topic map
-full_messages.append({
-    "role": "model",
-    "parts": [{"text": "Done, I need to refer to the topic map in system prompt when needed."}],
-})
+full_messages.append(
+    {
+        "role": "model",
+        "parts": [
+            {
+                "text": "Done, I need to refer to the topic map in system prompt when needed."
+            }
+        ],
+    }
+)
 
 # Make final system prompt, attaching mode system prompt with topic map
 tutor_sys_prompt = f"""
@@ -800,10 +834,12 @@ while True:
     # exit if number of tool call counts is HIGHER than MAX_TOOL_CALLS
     while tool_call_count < MAX_TOOL_CALLS:
         # Get LLM response - either Reason: + Act: or Final Answer:
-        llm_output = gemini_call(full_messages, system= tutor_sys_prompt, temperature=0.6)
+        llm_output = gemini_call(
+            full_messages, system=tutor_sys_prompt, temperature=0.6
+        )
         full_messages.append({"role": "model", "parts": [{"text": llm_output}]})
 
-        # if Final Answer:, store pre final answer (if exists) in process step, 
+        # if Final Answer:, store pre final answer (if exists) in process step,
         # store final_answer and break
         if "Final Answer:" in llm_output:
             pre_final = llm_output.split("Final Answer:", 1)[0].strip()
@@ -824,22 +860,36 @@ while True:
         else:
             # Did not do the loop right, trys again
             process_steps.append(llm_output.strip())
-            full_messages.append({
-                "role": "user",
-                "parts": [{"text": "You didn't provide an Act: step or a Final Answer:. Please continue and either act or give your Final Answer:."}]
-            })
+            full_messages.append(
+                {
+                    "role": "user",
+                    "parts": [
+                        {
+                            "text": "You didn't provide an Act: step or a Final Answer:. Please continue and either act or give your Final Answer:."
+                        }
+                    ],
+                }
+            )
 
             tool_call_count += 1
 
     # Final answer is still None after running out of tool calls
     if final_answer is None:
-        full_messages.append({
-            "role": "user",
-            "parts": [{"text": "You've reached the tool call limit. Give your best educated guess now, clearly labeled as your Final Answer."}]
-        })
+        full_messages.append(
+            {
+                "role": "user",
+                "parts": [
+                    {
+                        "text": "You've reached the tool call limit. Give your best educated guess now, clearly labeled as your Final Answer."
+                    }
+                ],
+            }
+        )
 
         # One last call to get final answer
-        llm_output = gemini_call(full_messages, system=tutor_sys_prompt, temperature = 0.6)
+        llm_output = gemini_call(
+            full_messages, system=tutor_sys_prompt, temperature=0.6
+        )
         full_messages.append({"role": "model", "parts": [{"text": llm_output}]})
         if "Final Answer:" in llm_output:
             pre_final = llm_output.split("Final Answer:", 1)[0].strip()

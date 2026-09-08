@@ -418,7 +418,7 @@ def parse_execute_tool(llm_text):
         return f"Error executing {tool_name}: {e!s}"
 
 
-def gemini_call(messages, system: str = "", temperature: float = 1.0):
+def gemini_call(messages, system: str | None = None, temperature: float = 1.0):
     """
     Simple call to Gemini API using gemini client.
     Uses gemini-3.5-flash-lite through the free tier.

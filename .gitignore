@@ -9,3 +9,5 @@ notes.txt
 test.py
 .ruff_cache/
 .testing/
+LRP/
+.env
